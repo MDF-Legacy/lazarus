@@ -1,0 +1,1 @@
+{"hooks":[{"action":{"command":"node --check {{filePath}} && node --test tests/lib.test.mjs","type":"command"},"description":"Run the unit tests and a syntax check whenever a JavaScript file is saved, so a broken change is caught immediately.","enabled":true,"matcher":".*\\.m?js$","name":"Test when Kiro saves JS","timeout":60,"trigger":"PostFileSave"}],"version":"v1"}
