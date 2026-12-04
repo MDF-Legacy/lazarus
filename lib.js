@@ -218,3 +218,21 @@ export function toCsv(rows) {
   }
   return lines.join("\n") + "\n";
 }
+
+/**
+ * Text for the Resurrect loading panel, shown the instant a raise starts.
+ * Pure so the loading behaviour is unit-testable; the DOM wiring lives in
+ * app.js. The panel replaces the previous result immediately, so the user
+ * never stares at a stale page wondering whether anything is happening.
+ */
+export function resurrectLoadingText(url) {
+  const shown = typeof url === "string" && url.trim() ? url.trim() : "this link";
+  return `Raising ${shown} from the dead…`;
+}
+
+/** Text for the Audit loading panel: "Checking N of M links…". */
+export function auditLoadingText(done, total) {
+  const d = Number.isInteger(done) && done >= 0 ? done : 0;
+  const t = Number.isInteger(total) && total >= 0 ? total : 0;
+  return `Checking ${d} of ${t} links…`;
+}

@@ -9,6 +9,7 @@
 </head>
 <body>
   <header class="site-header">
+    <div class="moon" aria-hidden="true"></div>
     <p class="eyebrow">☾ The graveyard shift for the dead web</p>
     <h1>Lazarus</h1>
     <p class="tagline">Paste a dead link. Watch it rise from the dead.</p>
@@ -17,12 +18,20 @@
       Lazarus finds the page as the Internet Archive's Wayback Machine last saw it
       and shows it to you, free, with no account and no server in between.
     </p>
+    <ol class="steps" aria-label="How it works">
+      <li><span class="steps-num">1</span> Paste the dead link</li>
+      <li><span class="steps-num">2</span> Lazarus digs through the archive</li>
+      <li><span class="steps-num">3</span> Read the page as it was</li>
+    </ol>
+    <div class="horizon" aria-hidden="true"></div>
   </header>
 
   <main>
     <!-- Resurrect -->
     <section class="panel" aria-labelledby="resurrect-heading">
+      <p class="panel-kicker">Step 01 · Dig it up</p>
       <h2 id="resurrect-heading">🪦 Resurrect a link</h2>
+      <p class="panel-desc">One dead URL, one page raised from the archive. The resurrected copy opens below, framed from the Wayback Machine.</p>
       <form id="resurrect-form">
         <label for="url-input">Dead URL</label>
         <div class="input-row">
@@ -33,6 +42,13 @@
         <p class="hint">Try it: <button type="button" class="linklike" id="try-geocities">geocities.com</button> — dead since 2009, still readable in the archive.</p>
       </form>
       <p id="resurrect-status" class="status" role="status" aria-live="polite"></p>
+
+      <div id="resurrect-loading" class="loading" hidden role="status" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="loading-title" id="resurrect-loading-text">Raising…</p>
+        <p class="loading-note">The archive can take a minute — the page is being dug up from the deep. Please wait.</p>
+        <div class="loading-bar" aria-hidden="true"><span></span></div>
+      </div>
 
       <div id="resurrect-result" hidden>
         <p id="viewer-meta" class="viewer-meta"></p>
@@ -51,14 +67,21 @@
 
     <!-- Audit -->
     <section class="panel" aria-labelledby="audit-heading">
+      <p class="panel-kicker">Step 02 · Check the living</p>
       <h2 id="audit-heading">⚰️ Audit a list of links</h2>
-      <p>Paste up to 50 URLs, one per line. Lazarus checks each one against the archive and tells you which are already preserved — and which have <strong>no snapshot at all</strong> and could vanish next.</p>
+      <p class="panel-desc">Paste up to 50 URLs, one per line. Lazarus checks each one against the archive and tells you which are already preserved — and which have <strong>no snapshot at all</strong> and could vanish next.</p>
       <form id="audit-form">
         <label for="audit-input">URLs to check (one per line)</label>
         <textarea id="audit-input" rows="6" placeholder="https://example.com/old-post&#10;https://example.org/vanished-page"></textarea>
         <button type="submit" class="btn primary">Check them all</button>
       </form>
       <p id="audit-progress" class="status" role="status" aria-live="polite"></p>
+
+      <div id="audit-loading" class="loading loading-compact" hidden role="status" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="loading-title" id="audit-loading-text">Checking…</p>
+      </div>
+
       <p id="audit-summary" class="summary"></p>
       <table id="audit-table" class="audit-table" hidden>
         <thead>
@@ -71,8 +94,9 @@
 
     <!-- Graveyard -->
     <section class="panel" aria-labelledby="graveyard-heading">
+      <p class="panel-kicker">Step 03 · Keep what you raised</p>
       <h2 id="graveyard-heading">🕯️ The Graveyard</h2>
-      <p>Pages you have raised from the dead, kept in this browser only. Nothing leaves your device.</p>
+      <p class="panel-desc">Pages you have raised from the dead, kept in this browser only. Nothing leaves your device.</p>
       <p id="graveyard-empty" class="empty">Nothing buried here yet. Raise a link above, then save it.</p>
       <div id="graveyard-list" class="graveyard-list"></div>
     </section>

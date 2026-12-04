@@ -13,6 +13,8 @@ import {
   hostnameOf,
   knownGoodCapture,
   stepTimestampBack,
+  resurrectLoadingText,
+  auditLoadingText,
 } from "../lib.js";
 
 test("normalizeUrl: adds https:// when the scheme is missing", () => {
@@ -230,4 +232,34 @@ test("stepTimestampBack: rejects bad input and pre-1996 results", () => {
   assert.equal(stepTimestampBack("20190613084634", 1.5), null);
   assert.equal(stepTimestampBack("19970101000000", 2), null); // before the archive began
   assert.equal(stepTimestampBack("19960101000000", 1), null);
+});
+
+test("resurrectLoadingText: names the URL being raised", () => {
+  assert.equal(
+    resurrectLoadingText("https://www.geocities.com/"),
+    "Raising https://www.geocities.com/ from the dead…",
+  );
+  assert.equal(
+    resurrectLoadingText("https://example.com/page"),
+    "Raising https://example.com/page from the dead…",
+  );
+});
+
+test("resurrectLoadingText: falls back to 'this link' for bad input", () => {
+  assert.equal(resurrectLoadingText(""), "Raising this link from the dead…");
+  assert.equal(resurrectLoadingText("   "), "Raising this link from the dead…");
+  assert.equal(resurrectLoadingText(null), "Raising this link from the dead…");
+  assert.equal(resurrectLoadingText(42), "Raising this link from the dead…");
+});
+
+test("auditLoadingText: counts checked of total", () => {
+  assert.equal(auditLoadingText(0, 12), "Checking 0 of 12 links…");
+  assert.equal(auditLoadingText(3, 12), "Checking 3 of 12 links…");
+  assert.equal(auditLoadingText(12, 12), "Checking 12 of 12 links…");
+});
+
+test("auditLoadingText: clamps bad counts to zero", () => {
+  assert.equal(auditLoadingText(-1, 5), "Checking 0 of 5 links…");
+  assert.equal(auditLoadingText("3", 5), "Checking 0 of 5 links…");
+  assert.equal(auditLoadingText(2, null), "Checking 2 of 0 links…");
 });

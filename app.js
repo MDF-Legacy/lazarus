@@ -10,6 +10,8 @@ import {
   toCsv,
   knownGoodCapture,
   stepTimestampBack,
+  resurrectLoadingText,
+  auditLoadingText,
 } from "./lib.js";
 
 const AVAILABILITY_ENDPOINT = "https://archive.org/wayback/available?url=";
@@ -24,6 +26,8 @@ const els = {
   form: $("resurrect-form"),
   urlInput: $("url-input"),
   status: $("resurrect-status"),
+  loading: $("resurrect-loading"),
+  loadingText: $("resurrect-loading-text"),
   result: $("resurrect-result"),
   meta: $("viewer-meta"),
   frame: $("viewer-frame"),
@@ -35,6 +39,8 @@ const els = {
   auditForm: $("audit-form"),
   auditInput: $("audit-input"),
   auditProgress: $("audit-progress"),
+  auditLoading: $("audit-loading"),
+  auditLoadingText: $("audit-loading-text"),
   auditSummary: $("audit-summary"),
   auditTableBody: $("audit-table-body"),
   auditTable: $("audit-table"),
@@ -46,6 +52,13 @@ const els = {
 let currentResurrection = null; // { url, timestamp, snapshotUrl, status }
 let auditResults = [];
 
+// Request identity: only the LATEST raise/audit may paint. If the user
+// raises a new link while an earlier lookup is still in flight, the stale
+// one must stay silent when it finally lands — otherwise its error (or its
+// older page) would overwrite the newer result.
+let resurrectSeq = 0;
+let auditSeq = 0;
+
 function setStatus(message, kind) {
   els.status.textContent = message;
   els.status.className = kind ? `status ${kind}` : "status";
@@ -53,6 +66,36 @@ function setStatus(message, kind) {
 
 function showResult(show) {
   els.result.hidden = !show;
+}
+
+// --- Loading state -----------------------------------------------------------
+// The loading panel is the whole point of the fix for the "is it working?"
+// bug: it appears SYNCHRONOUSLY in the submit handler, before any network
+// wait, and it replaces the previous result at once — the old iframe is
+// dropped (src -> about:blank) so a stale page can never sit there looking
+// like the answer while the new one is still being dug up.
+
+function showResurrectLoading(url) {
+  els.frame.src = "about:blank";
+  showResult(false);
+  els.loadingText.textContent = resurrectLoadingText(url);
+  els.loading.hidden = false;
+}
+
+function hideResurrectLoading() {
+  els.loading.hidden = true;
+}
+
+function showAuditLoading(total) {
+  els.auditTable.hidden = true;
+  els.csvBtn.hidden = true;
+  els.auditSummary.textContent = "";
+  els.auditLoadingText.textContent = auditLoadingText(0, total);
+  els.auditLoading.hidden = false;
+}
+
+function hideAuditLoading() {
+  els.auditLoading.hidden = true;
 }
 
 /** Fetch the closest snapshot for a URL, with a timeout. Throws on failure. */
@@ -89,6 +132,7 @@ async function fetchAvailability(url) {
 }
 
 function renderResurrection(url, availability) {
+  hideResurrectLoading();
   const when = availability.timestamp ? formatTimestamp(availability.timestamp) : null;
   const snapshotLink = availability.timestamp
     ? waybackUrl(availability.timestamp, url)
@@ -124,6 +168,7 @@ function renderResurrection(url, availability) {
 }
 
 function renderNoSnapshot(url) {
+  hideResurrectLoading();
   currentResurrection = null;
   showResult(false);
   setStatus(
@@ -179,9 +224,10 @@ async function resurrect(rawInput, forcedTimestamp) {
     setStatus("That does not look like a web address. Paste a full URL, e.g. https://example.com/page", "error");
     return;
   }
+  const mySeq = ++resurrectSeq;
   resetViewerChrome();
   setStatus("Digging through the archive…", "");
-  showResult(false);
+  showResurrectLoading(url);
   try {
     if (forcedTimestamp) {
       const snapshotLink = waybackUrl(forcedTimestamp, url);
@@ -195,12 +241,15 @@ async function resurrect(rawInput, forcedTimestamp) {
       return;
     }
     const availability = await fetchAvailability(url);
+    if (mySeq !== resurrectSeq) return; // a newer raise started; stay silent
     if (!availability.available) {
       renderNoSnapshot(url);
       return;
     }
     renderResurrection(url, availability);
   } catch (err) {
+    if (mySeq !== resurrectSeq) return; // a newer raise owns the screen now
+    hideResurrectLoading();
     showResult(false);
     const reason = err && err.name === "AbortError"
       ? "the archive took too long to answer"
@@ -360,20 +409,21 @@ function auditRowElement(row) {
 }
 
 async function runAudit(urls) {
+  const mySeq = ++auditSeq;
   auditResults = [];
   els.auditTableBody.textContent = "";
-  els.auditTable.hidden = false;
-  els.csvBtn.hidden = true;
-  els.auditSummary.textContent = "";
+  els.auditProgress.textContent = "";
+  showAuditLoading(urls.length);
   let done = 0;
   const updateProgress = () => {
-    els.auditProgress.textContent = `Checked ${done} of ${urls.length}…`;
+    els.auditLoadingText.textContent = auditLoadingText(done, urls.length);
   };
   updateProgress();
 
   let next = 0;
   async function worker() {
     while (next < urls.length) {
+      if (mySeq !== auditSeq) return; // a newer audit started
       const url = urls[next];
       next += 1;
       let result = null;
@@ -385,6 +435,7 @@ async function runAudit(urls) {
           result = null; // error row, keep going
         }
       }
+      if (mySeq !== auditSeq) return; // don't append into the newer audit's table
       const row = auditRow(normalized || url, result);
       auditResults.push(row);
       els.auditTableBody.appendChild(auditRowElement(row));
@@ -395,9 +446,12 @@ async function runAudit(urls) {
 
   await Promise.all(Array.from({ length: Math.min(AUDIT_CONCURRENCY, urls.length) }, worker));
 
+  if (mySeq !== auditSeq) return; // a newer audit owns the summary now
   const archived = auditResults.filter((r) => r.status === "archived").length;
   const atRisk = auditResults.filter((r) => r.status === "at risk").length;
   const errors = auditResults.filter((r) => r.status === "error").length;
+  hideAuditLoading();
+  els.auditTable.hidden = false;
   els.auditProgress.textContent = `Done — ${urls.length} checked.`;
   els.auditSummary.textContent =
     `${archived} already preserved · ${atRisk} at risk (no snapshot) · ${errors} could not be checked.`;
