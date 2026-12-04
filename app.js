@@ -74,6 +74,28 @@ function showResult(show) {
 // wait, and it replaces the previous result at once — the old iframe is
 // dropped (src -> about:blank) so a stale page can never sit there looking
 // like the answer while the new one is still being dug up.
+//
+// Two guarantees, because showing the panel in the DOM is not the same as
+// the user SEEING it:
+//  - nextPaint(): the panel must actually be painted before any result can
+//    replace it. Without this, a fast lookup (a curated capture returns
+//    without any network wait) unhides and re-hides the panel inside one
+//    microtask — the browser never paints it, so the user sees no loading
+//    phase at all. That was the second-raise bug: the first search was a
+//    slow archive fetch (loading painted for a minute), the next was a
+//    curated demo link (loading lived for 0 ms).
+//  - MIN_LOADING_MS: even after a paint, a single 16 ms frame is
+//    imperceptible. The panel stays up for at least this long on every
+//    search, so the loading phase is genuinely visible. Slow lookups already
+//    exceed it, so this only ever stretches instant ones.
+const MIN_LOADING_MS = 600;
+const nextPaint = () =>
+  new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+async function ensureMinLoading(startedAt) {
+  const remaining = MIN_LOADING_MS - (performance.now() - startedAt);
+  if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+}
 
 function showResurrectLoading(url) {
   els.frame.src = "about:blank";
@@ -228,10 +250,15 @@ async function resurrect(rawInput, forcedTimestamp) {
   resetViewerChrome();
   setStatus("Digging through the archive…", "");
   showResurrectLoading(url);
+  const loadingStartedAt = performance.now();
   try {
+    await nextPaint(); // let the loading panel actually paint before any result
     if (forcedTimestamp) {
       const snapshotLink = waybackUrl(forcedTimestamp, url);
       if (!snapshotLink) throw new Error("Bad snapshot timestamp in the shared link.");
+      if (mySeq !== resurrectSeq) return; // a newer raise owns the screen now
+      await ensureMinLoading(loadingStartedAt);
+      if (mySeq !== resurrectSeq) return;
       renderResurrection(url, {
         available: true,
         timestamp: forcedTimestamp,
@@ -242,6 +269,8 @@ async function resurrect(rawInput, forcedTimestamp) {
     }
     const availability = await fetchAvailability(url);
     if (mySeq !== resurrectSeq) return; // a newer raise started; stay silent
+    await ensureMinLoading(loadingStartedAt);
+    if (mySeq !== resurrectSeq) return;
     if (!availability.available) {
       renderNoSnapshot(url);
       return;
@@ -249,6 +278,8 @@ async function resurrect(rawInput, forcedTimestamp) {
     renderResurrection(url, availability);
   } catch (err) {
     if (mySeq !== resurrectSeq) return; // a newer raise owns the screen now
+    await ensureMinLoading(loadingStartedAt);
+    if (mySeq !== resurrectSeq) return;
     hideResurrectLoading();
     showResult(false);
     const reason = err && err.name === "AbortError"
@@ -414,6 +445,8 @@ async function runAudit(urls) {
   els.auditTableBody.textContent = "";
   els.auditProgress.textContent = "";
   showAuditLoading(urls.length);
+  const loadingStartedAt = performance.now();
+  await nextPaint(); // paint the loading panel before any result can replace it
   let done = 0;
   const updateProgress = () => {
     els.auditLoadingText.textContent = auditLoadingText(done, urls.length);
@@ -447,6 +480,8 @@ async function runAudit(urls) {
   await Promise.all(Array.from({ length: Math.min(AUDIT_CONCURRENCY, urls.length) }, worker));
 
   if (mySeq !== auditSeq) return; // a newer audit owns the summary now
+  await ensureMinLoading(loadingStartedAt);
+  if (mySeq !== auditSeq) return;
   const archived = auditResults.filter((r) => r.status === "archived").length;
   const atRisk = auditResults.filter((r) => r.status === "at risk").length;
   const errors = auditResults.filter((r) => r.status === "error").length;

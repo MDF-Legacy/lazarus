@@ -36,6 +36,57 @@ body {
   min-height: 100vh;
 }
 
+/* --- Side atmosphere: blood moon (right) + graveyard (left) -------------- */
+/* They live in the empty gutters outside the 860px content column, fixed so
+   they frame the page as you scroll. Content always sits above them
+   (z-index 1) and its panels are opaque, so they can never cover text.
+   Both are deliberately muted — clearly there, never shouting. On narrow
+   screens the gutters vanish, so the decorations go with them. */
+
+.side-decor {
+  position: fixed;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Blood moon: a large crimson disc, darker maria patches for texture, and a
+   soft red halo. Solid enough to read as a moon, glow kept gentle. */
+.blood-moon {
+  right: clamp(0.75rem, 3vw, 3rem);
+  top: 9vh;
+  width: clamp(170px, 21vw, 320px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 62% 30%, rgba(127, 29, 29, 0.55) 0%, transparent 26%),
+    radial-gradient(circle at 34% 58%, rgba(127, 29, 29, 0.5) 0%, transparent 22%),
+    radial-gradient(circle at 58% 70%, rgba(69, 10, 10, 0.6) 0%, transparent 20%),
+    radial-gradient(circle at 42% 38%, #f87171 0%, #dc2626 42%, #b91c1c 68%, #7f1d1d 100%);
+  box-shadow:
+    0 0 60px 18px rgba(220, 38, 38, 0.20),
+    0 0 140px 50px rgba(220, 38, 38, 0.08);
+  opacity: 0.8;
+}
+
+/* Graveyard: a low silhouette anchored to the bottom of the screen — ground,
+   tombstones, a dead tree, grass, and a breath of fog. Dark and quiet. */
+.graveyard {
+  left: clamp(0.5rem, 2.5vw, 2.5rem);
+  bottom: 0;
+  width: clamp(220px, 26vw, 380px);
+  height: clamp(134px, 16vw, 232px);
+  opacity: 0.72;
+}
+
+.graveyard svg { display: block; }
+
+/* Content always paints above the side decorations. */
+.site-header, main, .site-footer { position: relative; z-index: 1; }
+
+@media (max-width: 1180px) {
+  .side-decor { display: none; }
+}
+
 /* --- Header: the moonrise ------------------------------------------------ */
 
 .site-header {
