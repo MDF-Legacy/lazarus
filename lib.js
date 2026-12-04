@@ -31,6 +31,85 @@ export function normalizeUrl(input) {
 }
 
 /**
+ * Domains whose newest Wayback captures no longer show the original site:
+ * the domain lived on after death as a redirect (or as a successor's page),
+ * so the snapshot closest to now is the redirect/successor, not the dead site.
+ * Each entry is the latest capture VERIFIED (by reading the archived page) to
+ * still be the original site's own homepage. Only the site root is covered:
+ * a subpage may not have a capture at that exact timestamp.
+ * - geocities.com: newest captures are a meta-refresh to Yahoo Small Business.
+ *   Last real GeoCities homepage: 2 Dec 2007.
+ * - altavista.com: newest captures ARE Yahoo Search pages (Yahoo served its
+ *   own search page on the domain). Last real AltaVista homepage: 25 May 2011.
+ */
+const KNOWN_GOOD_CAPTURES = {
+  "geocities.com": {
+    timestamp: "20071202031442",
+    reason: "the newest snapshots redirect to Yahoo Small Business",
+  },
+  "altavista.com": {
+    timestamp: "20110525013559",
+    reason: "the newest snapshots are Yahoo Search pages",
+  },
+};
+
+/** Hostname of a URL, lowercased with a leading "www." stripped. Null for bad input. */
+export function hostnameOf(url) {
+  if (typeof url !== "string" || !url) return null;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  return parsed.hostname.replace(/^www\./i, "").toLowerCase();
+}
+
+/**
+ * The curated last-good capture for a URL, or null.
+ * Returns { timestamp, reason } for the homepage of a domain whose newest
+ * captures are redirects/successor pages; null for every other URL (including
+ * subpages of a listed domain — the curated timestamp is for the homepage).
+ */
+export function knownGoodCapture(url) {
+  const host = hostnameOf(url);
+  if (!host) return null;
+  const entry = KNOWN_GOOD_CAPTURES[host];
+  if (!entry) return null;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.pathname !== "/" && parsed.pathname !== "") return null;
+  return { timestamp: entry.timestamp, reason: entry.reason };
+}
+
+function isLeapYear(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/**
+ * Step a 14-digit Wayback timestamp back by `yearsBack` years (default 2).
+ * Used to walk back to an earlier capture when the newest one is a redirect.
+ * Feb 29 becomes Feb 28 in a non-leap year. Returns null for bad input, for
+ * a non-positive step, or when the result would predate the Wayback Machine
+ * (1996 — there are no captures before it).
+ */
+export function stepTimestampBack(timestamp, yearsBack = 2) {
+  if (typeof timestamp !== "string" || !TIMESTAMP_RE.test(timestamp)) return null;
+  if (!Number.isInteger(yearsBack) || yearsBack < 1) return null;
+  const year = Number(timestamp.slice(0, 4)) - yearsBack;
+  if (year < 1996) return null;
+  const month = timestamp.slice(4, 6);
+  let day = Number(timestamp.slice(6, 8));
+  if (month === "02" && day === 29 && !isLeapYear(year)) day = 28;
+  return `${year}${month}${String(day).padStart(2, "0")}${timestamp.slice(8)}`;
+}
+
+/**
  * Turn the Wayback Availability API payload into a plain result.
  * Payload shape: { archived_snapshots: { closest: { status, available, url, timestamp } } }
  */

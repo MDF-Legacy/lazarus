@@ -10,6 +10,9 @@ import {
   auditRow,
   csvEscape,
   toCsv,
+  hostnameOf,
+  knownGoodCapture,
+  stepTimestampBack,
 } from "../lib.js";
 
 test("normalizeUrl: adds https:// when the scheme is missing", () => {
@@ -158,4 +161,73 @@ test("toCsv: header plus one line per row, quoted where needed", () => {
       "https://a.com/,archived,20190613084634,https://web.archive.org/web/20190613084634/https://a.com/\n" +
       '"https://b.com/?x=1,2",at risk,,\n',
   );
+});
+
+test("hostnameOf: lowercases and strips a leading www.", () => {
+  assert.equal(hostnameOf("https://WWW.GeoCities.com/"), "geocities.com");
+  assert.equal(hostnameOf("http://altavista.com/search?q=x"), "altavista.com");
+  assert.equal(hostnameOf("https://sub.example.com/"), "sub.example.com");
+  assert.equal(hostnameOf("https://www.www.example.com/"), "www.example.com");
+});
+
+test("hostnameOf: rejects bad input", () => {
+  assert.equal(hostnameOf("javascript:alert(1)"), null);
+  assert.equal(hostnameOf("ftp://example.com/"), null);
+  assert.equal(hostnameOf("not a url"), null);
+  assert.equal(hostnameOf(""), null);
+  assert.equal(hostnameOf(null), null);
+  assert.equal(hostnameOf(42), null);
+});
+
+test("knownGoodCapture: curated last-good capture for hijacked homepages", () => {
+  // Verified by reading the archived pages: these are the latest captures
+  // that still show the original site, not the Yahoo redirect/successor.
+  assert.deepEqual(knownGoodCapture("https://www.geocities.com/"), {
+    timestamp: "20071202031442",
+    reason: "the newest snapshots redirect to Yahoo Small Business",
+  });
+  assert.deepEqual(knownGoodCapture("https://geocities.com/"), {
+    timestamp: "20071202031442",
+    reason: "the newest snapshots redirect to Yahoo Small Business",
+  });
+  assert.deepEqual(knownGoodCapture("https://www.altavista.com/"), {
+    timestamp: "20110525013559",
+    reason: "the newest snapshots are Yahoo Search pages",
+  });
+  assert.deepEqual(knownGoodCapture("http://altavista.com/"), {
+    timestamp: "20110525013559",
+    reason: "the newest snapshots are Yahoo Search pages",
+  });
+});
+
+test("knownGoodCapture: only the homepage, only listed hosts", () => {
+  // A subpage may not have a capture at the homepage's timestamp.
+  assert.equal(knownGoodCapture("https://www.geocities.com/SunsetStrip/1234"), null);
+  assert.equal(knownGoodCapture("https://www.altavista.com/search?q=x"), null);
+  assert.equal(knownGoodCapture("https://example.com/"), null);
+  assert.equal(knownGoodCapture("https://www.yahoo.com/"), null);
+  assert.equal(knownGoodCapture("not a url"), null);
+  assert.equal(knownGoodCapture(null), null);
+});
+
+test("stepTimestampBack: steps back two years by default", () => {
+  assert.equal(stepTimestampBack("20190613084634"), "20170613084634");
+  assert.equal(stepTimestampBack("20190613084634", 10), "20090613084634");
+  assert.equal(stepTimestampBack("20261007150419", 1), "20251007150419");
+});
+
+test("stepTimestampBack: Feb 29 becomes Feb 28 in a non-leap year", () => {
+  assert.equal(stepTimestampBack("20200229120000", 1), "20190228120000");
+  assert.equal(stepTimestampBack("20200229120000", 4), "20160229120000"); // 2016 is a leap year
+});
+
+test("stepTimestampBack: rejects bad input and pre-1996 results", () => {
+  assert.equal(stepTimestampBack("20190613"), null);
+  assert.equal(stepTimestampBack(""), null);
+  assert.equal(stepTimestampBack(null), null);
+  assert.equal(stepTimestampBack("20190613084634", 0), null);
+  assert.equal(stepTimestampBack("20190613084634", -1), null);
+  assert.equal(stepTimestampBack("20190613084634", 1.5), null);
+  assert.equal(stepTimestampBack("19970101000000", 2), null); // before the archive began
+  assert.equal(stepTimestampBack("19960101000000", 1), null);
 });

@@ -8,6 +8,8 @@ import {
   parseShareParams,
   auditRow,
   toCsv,
+  knownGoodCapture,
+  stepTimestampBack,
 } from "./lib.js";
 
 const AVAILABILITY_ENDPOINT = "https://archive.org/wayback/available?url=";
@@ -29,6 +31,7 @@ const els = {
   openBtn: $("open-snapshot"),
   copyBtn: $("copy-share-link"),
   saveBtn: $("save-graveyard"),
+  earlierBtn: $("earlier-snapshot"),
   auditForm: $("audit-form"),
   auditInput: $("audit-input"),
   auditProgress: $("audit-progress"),
@@ -54,6 +57,23 @@ function showResult(show) {
 
 /** Fetch the closest snapshot for a URL, with a timeout. Throws on failure. */
 async function fetchAvailability(url) {
+  // Some dead domains lived on as redirects (or as a successor's page), so the
+  // snapshot closest to now is not the dead site at all. For those we skip the
+  // "closest" lookup and use the last capture verified to be the original site.
+  // (The Availability API's `timestamp` parameter is not usable here: it
+  // consistently times out server-side. The curated timestamp is verified, so
+  // the snapshot URL is built directly and the archive resolves it.)
+  const known = knownGoodCapture(url);
+  if (known) {
+    return {
+      available: true,
+      timestamp: known.timestamp,
+      snapshotUrl: waybackUrl(known.timestamp, url),
+      status: null,
+      redirected: true,
+      reason: known.reason,
+    };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -76,7 +96,9 @@ function renderResurrection(url, availability) {
 
   els.meta.textContent = "";
   const parts = [];
-  if (when) parts.push(`Last captured ${when}`);
+  // `approximate` means the timestamp was stepped back by hand: the archive
+  // shows the capture nearest to that date, not necessarily that exact date.
+  if (when) parts.push(availability.approximate ? `Capture nearest to ${when}` : `Last captured ${when}`);
   if (availability.status) parts.push(`archived status ${availability.status}`);
   parts.push(url);
   els.meta.textContent = parts.join(" · ");
@@ -90,7 +112,15 @@ function renderResurrection(url, availability) {
     status: availability.status,
   };
   showResult(true);
-  setStatus("Risen from the dead. The page below is the archived copy.", "ok");
+  if (availability.redirected) {
+    setStatus(
+      `Risen from the dead — showing an earlier capture, because ${availability.reason}. ` +
+        "The page below is the archived copy.",
+      "ok",
+    );
+  } else {
+    setStatus("Risen from the dead. The page below is the archived copy.", "ok");
+  }
 }
 
 function renderNoSnapshot(url) {
@@ -108,14 +138,40 @@ function renderNoSnapshot(url) {
   els.frameWrap.hidden = true;
   els.copyBtn.hidden = true;
   els.saveBtn.hidden = true;
+  els.earlierBtn.hidden = true;
 }
 
 function resetViewerChrome() {
   els.frameWrap.hidden = false;
   els.copyBtn.hidden = false;
   els.saveBtn.hidden = false;
+  els.earlierBtn.hidden = false;
   els.openBtn.textContent = "Open snapshot on archive.org";
 }
+
+// --- Earlier capture --------------------------------------------------------
+// Step the current snapshot back two years and load the capture nearest to
+// that date. The archive resolves the stepped timestamp to the closest capture
+// it actually has, so this walks back past a redirect era without needing the
+// Availability API's (unreliable) timestamp parameter.
+
+els.earlierBtn.addEventListener("click", () => {
+  if (!currentResurrection || !currentResurrection.timestamp) return;
+  const stepped = stepTimestampBack(currentResurrection.timestamp, 2);
+  if (!stepped) {
+    setStatus("No earlier capture to step to — the archive starts in 1996.", "warn");
+    return;
+  }
+  const snapshotLink = waybackUrl(stepped, currentResurrection.url);
+  if (!snapshotLink) return;
+  renderResurrection(currentResurrection.url, {
+    available: true,
+    timestamp: stepped,
+    snapshotUrl: snapshotLink,
+    status: null,
+    approximate: true,
+  });
+});
 
 async function resurrect(rawInput, forcedTimestamp) {
   const url = normalizeUrl(rawInput);
